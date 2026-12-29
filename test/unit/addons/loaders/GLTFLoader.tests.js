@@ -2,6 +2,7 @@ import { assert, describe, test } from 'vitest';
 
 import { GLTFLoader } from '../../../../examples/jsm/loaders/GLTFLoader.js';
 import { GLTFGaussianSplatLoaderExtension } from '../../../../examples/jsm/loaders/GLTFGaussianSplatLoaderExtension.js';
+import { AnimationMixer } from '../../../../src/animation/AnimationMixer.js';
 import { makeClipAdditive } from '../../../../src/animation/AnimationUtils.js';
 import { unpackSphericalHarmonicsBand } from '../utils/GaussianSplatTestUtils.js';
 
@@ -235,6 +236,40 @@ describe( 'Addons', () => {
 				assert.strictEqual( new Set( names ).size, 5 );
 				assert.deepEqual( animations[ 0 ].tracks.map( track => track.name ),
 					group.children.map( mesh => mesh.name + '.morphTargetInfluences' ) );
+
+			} );
+
+			test( 'animates an unnamed mesh node reused across scenes when preserving the hierarchy', async () => {
+
+				const data = new Float32Array( [ 0, 1, 0, 0, 0, 0, 4, 0 ] );
+				const json = {
+					asset: { version: '2.0' },
+					scenes: [ { nodes: [ 0 ] }, { nodes: [ 0 ] } ],
+					nodes: [ { mesh: 0 } ],
+					meshes: [ { primitives: [ { mode: 0, attributes: { POSITION: 0 } } ] } ],
+					buffers: [ { byteLength: 32, uri: 'data:application/octet-stream;base64,' + arrayBufferToBase64( data.buffer ) } ],
+					bufferViews: [ { buffer: 0, byteLength: 32 } ],
+					accessors: [
+						{ componentType: FLOAT, count: 1, type: 'VEC3', min: [ 0, 0, 0 ], max: [ 0, 0, 0 ] },
+						{ bufferView: 0, componentType: FLOAT, count: 2, type: 'SCALAR', min: [ 0 ], max: [ 1 ] },
+						{ bufferView: 0, byteOffset: 8, componentType: FLOAT, count: 2, type: 'VEC3' }
+					],
+					animations: [ {
+						samplers: [ { input: 1, output: 2 } ],
+						channels: [ { sampler: 0, target: { node: 0, path: 'translation' } } ]
+					} ]
+				};
+
+				const { scenes, animations } = await new GLTFLoader().setPreserveMeshHierarchy( true ).parseAsync( json, '' );
+
+				for ( const scene of scenes ) {
+
+					const mixer = new AnimationMixer( scene );
+					mixer.clipAction( animations[ 0 ] ).play();
+					mixer.update( 0.5 );
+					assert.strictEqual( scene.children[ 0 ].position.y, 2 );
+
+				}
 
 			} );
 

@@ -4642,6 +4642,13 @@ class GLTFParser {
 
 			}
 
+			if ( parser.options.preserveMeshHierarchy && meshPromise && ! node.name ) {
+
+				// Animation bindings need a stable name when a scene clones the node with a new UUID.
+				node.name = parser.createUniqueName( 'node_' + nodeIndex );
+
+			}
+
 			assignExtrasToUserData( node, nodeDef );
 
 			if ( nodeDef.extensions ) addUnknownExtensionsToUserData( extensions, node, nodeDef );
