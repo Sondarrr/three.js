@@ -152,6 +152,92 @@ describe( 'Addons', () => {
 
 			} );
 
+			test( 'keeps node, mesh and primitive metadata separate without duplicating geometry', async () => {
+
+				const json = {
+					asset: { version: '2.0' },
+					scenes: [ { nodes: [ 0, 1 ] } ],
+					nodes: [ 'A', 'B' ].map( ( id, mesh ) => ( { mesh, name: 'Node' + id, extras: { tag: 'node' + id } } ) ),
+					meshes: [ 'A', 'B' ].map( id => ( {
+						name: 'Mesh' + id,
+						extras: { tag: 'mesh' + id },
+						primitives: [ { mode: 0, attributes: { POSITION: 0 }, extras: { tag: 'prim' + id } } ]
+					} ) ),
+					accessors: [ { componentType: FLOAT, count: 1, type: 'VEC3', min: [ 0, 0, 0 ], max: [ 0, 0, 0 ] } ]
+				};
+
+				const loader = new GLTFLoader();
+				const { scene, parser } = await loader.setPreserveMeshHierarchy( true ).parseAsync( json, '' );
+
+				for ( const [ index, id ] of [ 'A', 'B' ].entries() ) {
+
+					const node = scene.children[ index ];
+					const group = node.children[ 0 ];
+					const points = group.children[ 0 ];
+
+					assert.strictEqual( node.name, 'Node' + id );
+					assert.strictEqual( node.userData.tag, 'node' + id );
+					assert.ok( group.isGroup );
+					assert.strictEqual( group.name, 'Mesh' + id );
+					assert.strictEqual( group.userData.tag, 'mesh' + id );
+					assert.ok( points.isPoints );
+					assert.strictEqual( points.userData.tag, 'prim' + id );
+					assert.strictEqual( points.geometry.userData.tag, undefined );
+					assert.deepEqual( parser.associations.get( node ), { nodes: index } );
+					assert.deepEqual( parser.associations.get( group ), { meshes: index } );
+					assert.deepEqual( parser.associations.get( points ), { meshes: index, primitives: 0 } );
+
+				}
+
+				const [ a, b ] = scene.children;
+				assert.strictEqual( a.children[ 0 ].children[ 0 ].geometry, b.children[ 0 ].children[ 0 ].geometry );
+
+				const legacy = await loader.setPreserveMeshHierarchy( false ).parseAsync( json, '' );
+				assert.ok( legacy.scene.children[ 0 ].isPoints );
+				assert.strictEqual( legacy.scene.children[ 0 ].geometry.userData.tag, 'primA' );
+
+			} );
+
+			test( 'targets only the animated mesh instance when preserving the hierarchy', async () => {
+
+				const data = new Float32Array( [ 0, 1, 0, 1 ] );
+				const json = {
+					asset: { version: '2.0' },
+					scenes: [ { nodes: [ 0 ] } ],
+					nodes: [ { mesh: 0, children: [ 1 ], weights: [ 0.5 ] }, { mesh: 0, name: 'Face_primitive_0_1' } ],
+					meshes: [ {
+						name: 'Face',
+						primitives: [ 0, 1 ].map( id => ( {
+							attributes: { POSITION: 0 }, targets: [ { POSITION: 0 } ], extras: { id }
+						} ) )
+					} ],
+					buffers: [ { byteLength: 16, uri: 'data:application/octet-stream;base64,' + arrayBufferToBase64( data.buffer ) } ],
+					bufferViews: [ { buffer: 0, byteLength: 16 } ],
+					accessors: [
+						{ componentType: FLOAT, count: 3, type: 'VEC3', min: [ 0, 0, 0 ], max: [ 0, 0, 0 ] },
+						{ bufferView: 0, componentType: FLOAT, count: 2, type: 'SCALAR', min: [ 0 ], max: [ 1 ] },
+						{ bufferView: 0, byteOffset: 8, componentType: FLOAT, count: 2, type: 'SCALAR' }
+					],
+					animations: [ {
+						samplers: [ { input: 1, output: 2 } ],
+						channels: [ { sampler: 0, target: { node: 0, path: 'weights' } } ]
+					} ]
+				};
+
+				const { scene, animations } = await new GLTFLoader().setPreserveMeshHierarchy( true ).parseAsync( json, '' );
+				const [ group, child ] = scene.children[ 0 ].children;
+				const other = child.children[ 0 ];
+
+				assert.deepEqual( group.children.map( mesh => mesh.userData.id ), [ 0, 1 ] );
+				assert.strictEqual( group.children[ 0 ].morphTargetInfluences[ 0 ], 0.5 );
+				assert.strictEqual( other.children[ 0 ].morphTargetInfluences[ 0 ], 0 );
+				const names = [ child, ...group.children, ...other.children ].map( object => object.name );
+				assert.strictEqual( new Set( names ).size, 5 );
+				assert.deepEqual( animations[ 0 ].tracks.map( track => track.name ),
+					group.children.map( mesh => mesh.name + '.morphTargetInfluences' ) );
+
+			} );
+
 			test( 'CUBICSPLINE animations can be made additive at an interpolated frame', async () => {
 
 				const buffer = new Float32Array( [
@@ -184,6 +270,23 @@ describe( 'Addons', () => {
 					0, 0, 0, - 1, - 1, - 1, 0, 0, 0,
 					0, 0, 0, 1, 1, 1, 0, 0, 0
 				], 'Subtracts the interpolated reference value and preserves tangents' );
+
+			} );
+
+			test( 'preserves mesh and primitive extras with the gaussian splat plugin', async () => {
+
+				const json = createGaussianSplatGLTF();
+				json.meshes[ 0 ].extras = { tag: 'mesh' };
+				json.meshes[ 0 ].primitives[ 0 ].extras = { tag: 'splat' };
+
+				const loader = new GLTFLoader().setPreserveMeshHierarchy( true );
+				loader.register( parser => new GLTFGaussianSplatLoaderExtension( parser ) );
+				const { scene } = await loader.parseAsync( json, '' );
+				const group = scene.children[ 0 ].children[ 0 ];
+
+				assert.strictEqual( group.userData.tag, 'mesh' );
+				assert.ok( group.children[ 0 ].isGaussianSplat );
+				assert.strictEqual( group.children[ 0 ].userData.tag, 'splat' );
 
 			} );
 

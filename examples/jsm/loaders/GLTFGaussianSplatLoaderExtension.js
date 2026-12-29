@@ -78,17 +78,22 @@ class GLTFGaussianSplatLoaderExtension {
 				}
 
 				const mesh = createGaussianSplat( geometry, primitive );
-				mesh.name = parser.createUniqueName( meshDef.name || ( 'mesh_' + meshIndex ) );
+				if ( ! parser.options.preserveMeshHierarchy ) {
 
-				assignExtrasToUserData( mesh, meshDef );
-				parser.associations.set( mesh, {
-					meshes: meshIndex,
-					primitives: i
-				} );
+					mesh.name = parser.createUniqueName( meshDef.name || ( 'mesh_' + meshIndex ) );
+					assignExtrasToUserData( mesh, meshDef );
+					parser.associations.set( mesh, {
+						meshes: meshIndex,
+						primitives: i
+					} );
+
+				}
 
 				meshes.push( mesh );
 
 			}
+
+			if ( parser.options.preserveMeshHierarchy ) return parser._createMeshHierarchy( meshIndex, meshes );
 
 			if ( meshes.length === 1 ) return meshes[ 0 ];
 
